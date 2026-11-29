@@ -6,6 +6,7 @@ using UnityEngine.UI;
 
 [RequireComponent(typeof(Rigidbody))]
 [RequireComponent(typeof(Collider))]
+[RequireComponent(typeof(BoostFuel))]
 public class PlayerKartController : MonoBehaviour
 {
     [Header("Kart Stats")]
@@ -26,7 +27,33 @@ public class PlayerKartController : MonoBehaviour
     [Header("Drift & Boost")]
     public float driftMultiplier = 1.5f;
     public float boostMultiplier = 1.5f;
-    public float boostDuration = 3f;
+    public float boostDuration = 8f;
+
+    [Header("Boost Fuel")]
+    [SerializeField] private BoostFuel boostFuel;
+
+    [Header("Legacy Boost Display")]
+    public float maxBoost = 100f;
+    public float currentBoost = 0f;
+
+    public float BoostNormalized =>
+        boostFuel != null
+            ? boostFuel.FuelPercent
+            : (maxBoost > 0f
+                ? Mathf.Clamp01(currentBoost / maxBoost)
+                : 0f);
+
+    public void AddBoost(float amount)
+    {
+        if (amount <= 0f)
+            return;
+
+        currentBoost = Mathf.Clamp(
+            currentBoost + amount,
+            0f,
+            maxBoost
+        );
+    }
 
     [Header("Camera Settings")]
     public Transform playerCamera;
@@ -42,7 +69,7 @@ public class PlayerKartController : MonoBehaviour
 
     [Tooltip("Position relative to the camera's parent. Adjust to frame the whole kart.")]
     public Vector3 thirdPersonLocalPosition =
-        new Vector3(0f, 2.4f, -5.5f);
+        new Vector3(0f, 2.4f, -6.2f);
 
     [Tooltip("How far the third-person camera looks downward, in degrees.")]
     public float thirdPersonPitch = 10f;
@@ -64,9 +91,13 @@ public class PlayerKartController : MonoBehaviour
     public AudioSource collisionSound;
     public ParticleSystem collisionParticles;
     public float collisionSlowdownFactor = 0.6f;
+    public float bounceForceMultiplier = 0.8f;
 
-    [Header("Boost Particle")]
+    [Header("Boost Effects")]
     public ParticleSystem boostParticles;
+    public KartFireTrail boostFireTrail;
+
+    private ParticleSystem[] fireTrailParticles;
 
     [Header("Stabilization Settings")]
     public float groundForce = 50f;
@@ -88,10 +119,21 @@ public class PlayerKartController : MonoBehaviour
 
     private float retainedSpeed = 0f;
     private float retainedSpeedDirection = 1f;
-
     private float reverseEngageSpeed = 0.5f;
 
     private RawImage HelmetOverlay;
+
+    private float bounceTimer;
+
+    private Coroutine boostCoroutine;
+
+    private bool IsLocallyControlled =>
+        gonetParticipant == null ||
+        gonetParticipant.IsLocallyControlled;
+
+    public bool IsLocalPlayer => IsLocallyControlled;
+
+    public bool IsBoosting => isBoosting;
 
     // ==================================
     // INITIALIZATION
@@ -99,9 +141,66 @@ public class PlayerKartController : MonoBehaviour
 
     void Awake()
     {
+
         gonetParticipant = GetComponent<GONetParticipant>();
         rb = GetComponent<Rigidbody>();
         col = GetComponent<Collider>();
+
+        // Always use this player's own fuel.
+        boostFuel = GetComponent<BoostFuel>();
+
+        // Find this kart's fire effect,
+        // including inactive child objects.
+        if (boostFireTrail == null)
+        {
+            boostFireTrail =
+                GetComponentInChildren<KartFireTrail>(true);
+        }
+
+        if (boostFuel == null)
+        {
+            Debug.LogWarning(
+                "PlayerKartController: BoostFuel missing!",
+                this
+            );
+        }
+
+        // ==================================
+        // INITIALIZE BOOST PARTICLES
+        // ==================================
+
+        if (boostFireTrail != null)
+        {
+            fireTrailParticles =
+                boostFireTrail.GetComponentsInChildren
+                    <ParticleSystem>(true);
+
+            foreach (ParticleSystem particle in fireTrailParticles)
+            {
+                var main = particle.main;
+
+                main.playOnAwake = false;
+
+                particle.Stop(
+                    false,
+                    ParticleSystemStopBehavior.StopEmittingAndClear
+                );
+            }
+        }
+
+        if (boostParticles != null)
+        {
+            var main = boostParticles.main;
+            main.playOnAwake = false;
+        }
+
+        // IMPORTANT:
+        // Completely disable fire when the game starts.
+        StopBoostEffects();
+
+        // ==================================
+        // RIGIDBODY SETTINGS
+        // ==================================
 
         rb.centerOfMass = new Vector3(0, -0.6f, 0);
 
@@ -113,6 +212,10 @@ public class PlayerKartController : MonoBehaviour
 
         rb.collisionDetectionMode =
             CollisionDetectionMode.Continuous;
+
+        // ==================================
+        // KART WEIGHT SETTINGS
+        // ==================================
 
         switch (weightClass)
         {
@@ -138,8 +241,12 @@ public class PlayerKartController : MonoBehaviour
                 break;
         }
 
+        // ==================================
+        // INITIALIZE CAMERA
+        // ==================================
+
         // Set the starting camera perspective.
-        
+
 
         if (playerCamera != null)
         {
@@ -162,16 +269,31 @@ public class PlayerKartController : MonoBehaviour
 
     // Only the locally controlled kart
     // should receive player input.
-    private bool IsLocallyControlled =>
-        gonetParticipant == null ||
-        gonetParticipant.IsLocallyControlled;
+    //private bool IsLocallyControlled =>
+    //    gonetParticipant == null ||
+    //    gonetParticipant.IsLocallyControlled;
+    //public bool IsLocalPlayer => IsLocallyControlled;
+
+    void Start()
+    {
+        // Additional safety check to prevent
+        // fire effects from playing at startup.
+        StopBoostEffects();
+    }
 
     // ==================================
     // UPDATE
     // ==================================
-
     void Update()
     {
+        if (!IsLocallyControlled)
+        {
+            if (isBoosting)
+                EndBoost();
+
+            return;
+        }
+
         if (HelmetOverlay == null)
             findHelmet();
 
@@ -194,12 +316,37 @@ public class PlayerKartController : MonoBehaviour
                     ? "First Person"
                     : "Third Person")
             );
-        }
-
-        
+        }       
 
         ApplyInput();
         UpdateEngineSound();
+
+        // Update the boost display.
+        if (boostFuel != null)
+        {
+            maxBoost = boostFuel.MaxFuel;
+            currentBoost = boostFuel.CurrentFuel;
+        }
+
+        // Stop boost when fuel runs out
+        // or the player cannot drive.
+        if (isBoosting &&
+            (boostFuel == null ||
+             !boostFuel.HasFuel ||
+             !canDrive))
+        {
+            EndBoost();
+        }
+
+        // Safety check:
+        // Fire should never remain active
+        // when the player is not boosting.
+        if (!isBoosting &&
+            boostFireTrail != null &&
+            boostFireTrail.gameObject.activeSelf)
+        {
+            StopBoostEffects();
+        }
     }
 
     void FixedUpdate()
@@ -233,11 +380,185 @@ public class PlayerKartController : MonoBehaviour
             turnInput *= driftMultiplier;
 
         // Boosting
-        if (InputManager.BoostAction.WasPressedThisFrame()
-            && !isBoosting)
+        if (InputManager.BoostAction.WasPressedThisFrame() &&
+            canDrive &&
+            !isBoosting &&
+            boostFuel != null &&
+            boostFuel.CanBoost())
         {
-            StartCoroutine(BoostCoroutine());
+           boostCoroutine = StartCoroutine(BoostCoroutine());
         }
+    }
+
+    // ==================================
+    // BOOST SYSTEM
+    // ==================================
+
+    IEnumerator BoostCoroutine()
+    {
+        if (boostFuel == null ||
+            !boostFuel.CanBoost() ||
+            !canDrive)
+        {
+            yield break;
+        }
+
+        isBoosting = true;
+
+        // Activate the fire effect.
+        StartBoostEffects();
+
+        Debug.Log(
+            gameObject.name +
+            " started boosting! Fuel: " +
+            boostFuel.CurrentFuel,
+            this
+        );
+
+        float timeBoosting = 0f;
+
+        while (timeBoosting < boostDuration &&
+               canDrive &&
+               IsLocallyControlled &&
+               boostFuel != null &&
+               boostFuel.HasFuel)
+        {
+            float elapsed = Time.deltaTime;
+
+            if (elapsed > 0f)
+            {
+                boostFuel.SpendFuelWhileBoosting(
+                    elapsed
+                );
+
+                timeBoosting += elapsed;
+            }
+
+            // Stop immediately when fuel runs out.
+            if (!boostFuel.HasFuel)
+                break;
+
+            yield return null;
+        }
+
+        StopBoostEffects();
+
+        boostCoroutine = null;
+
+        Debug.Log(
+            gameObject.name + " stopped boosting!",
+            this
+        );
+    }
+
+    // ==================================
+    // START BOOST FIRE EFFECT
+    // ==================================
+
+    private void StartBoostEffects()
+    {
+        if (boostFireTrail != null)
+        {
+            // Activate the entire fire effect.
+            boostFireTrail.boosting = true;
+
+            boostFireTrail.gameObject.SetActive(true);
+
+            boostFireTrail.boosting = true;
+
+            // Find particles if necessary.
+            if (fireTrailParticles == null)
+            {
+                fireTrailParticles =
+                    boostFireTrail.GetComponentsInChildren
+                        <ParticleSystem>(true);
+            }
+
+            // Play all fire particles.
+            foreach (ParticleSystem particle in fireTrailParticles)
+            {
+                if (particle == null)
+                    continue;
+
+                particle.Clear(false);
+                particle.Play(false);
+            }
+        }
+
+        // Play optional additional boost particles.
+        if (boostParticles != null)
+        {
+            boostParticles.Play(true);
+        }
+    }
+
+    // ==================================
+    // END BOOST
+    // ==================================
+
+    public void EndBoost()
+    {
+        if (boostCoroutine != null)
+        {
+            StopCoroutine(boostCoroutine);
+
+            boostCoroutine = null;
+        }
+
+        StopBoostEffects();
+    }
+
+    // ==================================
+    // STOP BOOST FIRE EFFECT
+    // ==================================
+
+    private void StopBoostEffects()
+    {
+        isBoosting = false;
+
+        if (boostFireTrail != null)
+        {
+            boostFireTrail.boosting = false;
+
+            if (fireTrailParticles == null)
+            {
+                fireTrailParticles =
+                    boostFireTrail.GetComponentsInChildren
+                        <ParticleSystem>(true);
+            }
+
+            // Stop and remove every fire particle.
+            foreach (ParticleSystem particle in fireTrailParticles)
+            {
+                if (particle == null)
+                    continue;
+
+                particle.Stop(
+                    false,
+                    ParticleSystemStopBehavior.StopEmittingAndClear
+                );
+
+                particle.Clear(false);
+            }
+
+            // Completely disable the fire object.
+            boostFireTrail.gameObject.SetActive(false);
+        }
+
+        if (boostParticles != null)
+        {
+            boostParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear
+            );
+
+            boostParticles.Clear(true);
+        }
+    }
+
+    void OnDisable()
+    {
+        EndBoost();
     }
 
     // ==================================
@@ -252,8 +573,7 @@ public class PlayerKartController : MonoBehaviour
         float speedVal = rb.velocity.magnitude;
         bool isMoving = speedVal > 0.5f;
 
-        float speedPercent =
-            speedVal / (speed * weightFactor);
+        float speedPercent = speedVal / Mathf.Max(speed * weightFactor, 0.01f);
 
         engineAudio.pitch = Mathf.Lerp(
             engineMinPitch,
@@ -334,6 +654,10 @@ public class PlayerKartController : MonoBehaviour
             out RaycastHit hit,
             rayLength
         );
+
+        // ==================================
+        // GROUNDED MOVEMENT
+        // ==================================
 
         if (grounded)
         {
@@ -486,6 +810,11 @@ public class PlayerKartController : MonoBehaviour
                 rb.velocity.normalized * currentMaxSpeed;
         }
 
+        retainedSpeed = Mathf.Min(
+            retainedSpeed,
+            currentMaxSpeed
+        );
+
         // TURNING
         float adjustedHandling =
             handling * handlingFactor;
@@ -610,25 +939,6 @@ public class PlayerKartController : MonoBehaviour
                 ForceMode.Acceleration
             );
         }
-    }
-
-    // ==================================
-    // BOOST SYSTEM
-    // ==================================
-
-    IEnumerator BoostCoroutine()
-    {
-        isBoosting = true;
-
-        if (boostParticles != null)
-            boostParticles.Play();
-
-        yield return new WaitForSeconds(boostDuration);
-
-        isBoosting = false;
-
-        if (boostParticles != null)
-            boostParticles.Stop();
     }
 
     // ==================================

@@ -145,6 +145,7 @@ GameObject:
   - component: {fileID: 653448915517448826}
   - component: {fileID: 5313369742661248719}
   - component: {fileID: 9168799017207101841}
+  - component: {fileID: -7761202621985794850}
   m_Layer: 0
   m_Name: Player Kart
   m_TagString: Player
@@ -170,6 +171,7 @@ Transform:
   - {fileID: 8011790609079702064}
   - {fileID: 898331982508414619}
   - {fileID: 5552905508868774517}
+  - {fileID: 4993087828802286066}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!54 &9286265359415277
@@ -240,16 +242,18 @@ MonoBehaviour:
   driftMultiplier: 1.5
   boostMultiplier: 1.5
   boostDuration: 3
+  boostFuel: {fileID: -7761202621985794850}
+  maxBoost: 100
+  currentBoost: 0
   playerCamera: {fileID: 898331982508414619}
-  cameraDistance: 6
-  cameraHeight: 3
-  cameraLookHeight: 1
-  cameraFollowSpeed: 8
-  cameraRotationSpeed: 8
   tiltAmount: 5
   tiltSpeed: 5
   bobAmount: 0.05
   bobSpeed: 4
+  startInFirstPerson: 1
+  thirdPersonLocalPosition: {x: 0, y: 2.4, z: -5.5}
+  thirdPersonPitch: 10
+  cameraPositionSpeed: 10
   collisionShakeIntensity: 0.05
   collisionShakeDuration: 0.25
   idleEngineAudio: {fileID: 6822217603341313501}
@@ -260,7 +264,9 @@ MonoBehaviour:
   collisionSound: {fileID: 0}
   collisionParticles: {fileID: 0}
   collisionSlowdownFactor: 0.6
+  bounceForceMultiplier: 0.8
   boostParticles: {fileID: 0}
+  boostFireTrail: {fileID: 3586254926033529262}
   groundForce: 50
 --- !u!114 &9033095591941567120
 MonoBehaviour:
@@ -349,6 +355,23 @@ MonoBehaviour:
   precomputeOutline: 0
   bakeKeys: []
   bakeValues: []
+--- !u!114 &-7761202621985794850
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1825585870739441330}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 049ee9ddd047a11409c16e11826d376e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  MaxFuel: 100
+  StartingFuel: 0
+  FuelPerDuck: 50
+  FuelUsedPerSecond: 10
+  ShowDebugLogs: 1
 --- !u!1 &2237616208482847467
 GameObject:
   m_ObjectHideFlags: 0
@@ -717,6 +740,83 @@ AudioSource:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!1001 &4066969705610061656
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 3702756486890087105}
+    m_Modifications:
+    - target: {fileID: 421477450780416397, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_Name
+      value: FireTrail
+      objectReference: {fileID: 0}
+    - target: {fileID: 421477450780416397, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0.01
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.441
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -1.19
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: -0.0042152028
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.9999911
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: -180.483
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+--- !u!114 &3586254926033529262 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 699228634280398582, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+  m_PrefabInstance: {fileID: 4066969705610061656}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 466466a3ec734fe46b2a2ad2dba4adef, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!4 &4993087828802286066 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+  m_PrefabInstance: {fileID: 4066969705610061656}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &4720591704390379280
 PrefabInstance:
   m_ObjectHideFlags: 0

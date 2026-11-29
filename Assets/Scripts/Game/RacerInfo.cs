@@ -171,10 +171,13 @@ public class RacerInfo : MonoBehaviour
 
                 Debug.Log($"TIME INFO: Racer: {name} completed Lap {CompletedLaps} at {minutes:00}:{seconds:00}:{milliseconds:00}, Time it took to complete lap was: {CurrentLapTime}");
 
-                RaceManager.Instance.CheckEndConditions();
-
                 if (RaceManager.TryGetClientKart(out NetworkedKart clientKart) && clientKart.RacerInfo == this)
                     raceTimer.TimerFlash(CurrentLapTime); // here specfically so it ends the race first... don't want to delay the end of the race just for a flash animation
+
+                RaceManager.Instance.CheckEndConditions();
+
+                //if (RaceManager.TryGetClientKart(out NetworkedKart clientKart) && clientKart.RacerInfo == this)
+                    //raceTimer.TimerFlash(CurrentLapTime); // here specfically so it ends the race first... don't want to delay the end of the race just for a flash animation
             }
         }
 

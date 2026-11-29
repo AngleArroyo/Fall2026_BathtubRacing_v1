@@ -1,3 +1,4 @@
+/*
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -179,5 +180,500 @@ public class Pause : MonoBehaviour
         //Safety net if the scene unloads while paused.
         RestoreForSceneExit();
         current = null;
+    }
+} */
+
+using UnityEngine;
+using UnityEngine.UI;
+
+[DisallowMultipleComponent]
+public class Pause : MonoBehaviour
+{
+    private bool _isPaused;
+    private bool pausedGameTime;
+    private float previousTimeScale = 1f;
+
+    [Header("Pause Menu")]
+    public GameObject PauseMenu;
+
+    [Header("Pause Settings")]
+    public bool FreezeGameWhenPaused = true;
+
+    [Header("Settings Menu")]
+    public Button SettingsBtn;
+    public SettingsMenuUI SettingsMenu;
+
+    [Header("Debug Settings")]
+    public bool ShowDebugLogs = true;
+
+    public bool IsPaused => _isPaused;
+
+    // ==================================
+    // INITIALIZATION
+    // ==================================
+
+    void Start()
+    {
+        _isPaused = false;
+
+        FindMissingReferences();
+
+        Cursor.visible = false;
+        Cursor.lockState = CursorLockMode.Locked;
+
+        // Connect the settings button.
+        if (SettingsBtn != null)
+        {
+            SettingsBtn.onClick.RemoveListener(
+                OpenSettings
+            );
+
+            SettingsBtn.onClick.AddListener(
+                OpenSettings
+            );
+
+            SettingsBtn.interactable = true;
+
+            Log("Settings button connected.");
+        }
+        else
+        {
+            Debug.LogWarning(
+                "Pause: Settings button not found!",
+                this
+            );
+        }
+
+        // Keep the settings controller active.
+        if (SettingsMenu != null)
+        {
+            SettingsMenu.gameObject.SetActive(true);
+
+            if (SettingsMenu.Root != null)
+            {
+                SettingsMenu.Root.SetActive(false);
+            }
+
+            Log("Settings Menu connected.");
+        }
+
+        // Hide the pause menu at startup.
+        if (PauseMenu != null)
+        {
+            PauseMenu.SetActive(false);
+
+            SettingsMenuUI.UseUnscaledAnimators(
+                PauseMenu
+            );
+        }
+
+        Log("Pause system initialized.");
+    }
+
+    // ==================================
+    // FIND MISSING REFERENCES
+    // ==================================
+
+    private void FindMissingReferences()
+    {
+        // Find the pause menu.
+        if (PauseMenu == null)
+        {
+            Transform[] objects =
+                FindObjectsByType<Transform>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                );
+
+            foreach (Transform obj in objects)
+            {
+                if (obj.gameObject.scene != gameObject.scene)
+                    continue;
+
+                if (obj.name == "Pause Menu")
+                {
+                    PauseMenu = obj.gameObject;
+                    break;
+                }
+            }
+        }
+
+        // Find the settings menu, including inactive objects.
+        if (SettingsMenu == null)
+        {
+            SettingsMenuUI[] menus =
+                FindObjectsByType<SettingsMenuUI>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                );
+
+            foreach (SettingsMenuUI menu in menus)
+            {
+                if (menu.gameObject.scene == gameObject.scene)
+                {
+                    SettingsMenu = menu;
+                    break;
+                }
+            }
+        }
+
+        // Automatically find the Settings button.
+        if (SettingsBtn == null && PauseMenu != null)
+        {
+            Button[] buttons =
+                PauseMenu.GetComponentsInChildren<Button>(
+                    true
+                );
+
+            foreach (Button button in buttons)
+            {
+                if (button.gameObject.name
+                    .ToLowerInvariant()
+                    .Contains("settings"))
+                {
+                    SettingsBtn = button;
+                    break;
+                }
+            }
+        }
+
+        if (PauseMenu == null)
+        {
+            Debug.LogWarning(
+                "Pause: Pause Menu not found!",
+                this
+            );
+        }
+
+        if (SettingsMenu == null)
+        {
+            Debug.LogWarning(
+                "Pause: Settings Menu not found!",
+                this
+            );
+        }
+
+        if (PauseMenu != null &&
+            transform.IsChildOf(PauseMenu.transform))
+        {
+            Debug.LogError(
+                "Pause: This script must be attached " +
+                "outside the Pause Menu panel!",
+                this
+            );
+        }
+    }
+
+    // ==================================
+    // PAUSE INPUT
+    // ==================================
+
+    void Update()
+    {
+        if (InputManager.InputActions == null)
+            return;
+
+        if (!InputManager.InputActions.UI.Menu
+            .WasPressedThisFrame())
+        {
+            return;
+        }
+
+        // Prevent closing Settings and resuming
+        // the race on the same frame.
+        if (SettingsMenuUI.ClosedThisFrame)
+            return;
+
+        // Close Settings before resuming the race.
+        if (SettingsMenu != null &&
+            SettingsMenu.IsMenuOpen)
+        {
+            CloseSettings();
+            return;
+        }
+
+        // Prevent pausing after the race ends.
+        if (RaceManager.Instance != null &&
+            RaceManager.Instance.GameUI != null &&
+            RaceManager.Instance.GameUI.RaceEndPanel != null &&
+            RaceManager.Instance.GameUI.RaceEndPanel
+                .gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        TogglePause();
+    }
+
+    // ==================================
+    // TOGGLE PAUSE
+    // ==================================
+
+    public void TogglePause()
+    {
+        if (_isPaused)
+        {
+            ResumeGame();
+        }
+        else
+        {
+            PauseGame();
+        }
+    }
+
+    // ==================================
+    // PAUSE GAME
+    // ==================================
+
+    public void PauseGame()
+    {
+        if (_isPaused)
+            return;
+
+        _isPaused = true;
+
+        if (FreezeGameWhenPaused)
+        {
+            previousTimeScale = Time.timeScale;
+
+            Time.timeScale = 0f;
+
+            pausedGameTime = true;
+        }
+
+        if (PauseMenu != null)
+        {
+            PauseMenu.SetActive(true);
+
+            SettingsMenuUI.UseUnscaledAnimators(
+                PauseMenu
+            );
+        }
+
+        Cursor.visible = true;
+        Cursor.lockState = CursorLockMode.None;
+
+        Log(
+            "Game paused. Time Scale: " +
+            Time.timeScale
+        );
+    }
+
+    // ==================================
+    // RESUME GAME
+    // ==================================
+
+    public void ResumeGame()
+    {
+        _isPaused = false;
+
+        RestoreGameTime();
+
+        CloseSettings();
+
+        if (PauseMenu != null)
+        {
+            PauseMenu.SetActive(false);
+        }
+
+        Cursor.visible = false;
+        Cursor.lockState = CursorLockMode.Locked;
+
+        Log(
+            "Game resumed. Time Scale: " +
+            Time.timeScale
+        );
+    }
+
+    // ==================================
+    // RESTORE TIME SCALE
+    // ==================================
+
+    private void RestoreGameTime()
+    {
+        if (pausedGameTime)
+        {
+            Time.timeScale = previousTimeScale;
+
+            pausedGameTime = false;
+        }
+    }
+
+    // ==================================
+    // OPEN SETTINGS
+    // ==================================
+
+    public void OpenSettings()
+    {
+        Log("Settings button pressed!");
+
+        if (!_isPaused)
+        {
+            Log("Settings ignored: game is not paused.");
+            return;
+        }
+
+        // Find missing references again if necessary.
+        if (SettingsMenu == null)
+        {
+            FindMissingReferences();
+        }
+
+        if (SettingsMenu == null)
+        {
+            Debug.LogError(
+                "Pause: Cannot find Settings Menu " +
+                "in the Racetrack scene!",
+                this
+            );
+
+            return;
+        }
+
+        // Activate the settings controller itself.
+        SettingsMenu.gameObject.SetActive(true);
+
+        if (SettingsMenu.Root == null)
+        {
+            Transform root =
+                SettingsMenu.transform.Find("Root");
+
+            if (root != null)
+            {
+                SettingsMenu.Root = root.gameObject;
+            }
+        }
+
+        if (SettingsMenu.Root == null)
+        {
+            Debug.LogError(
+                "Pause: Settings Menu Root is missing!",
+                this
+            );
+
+            return;
+        }
+
+        if (!SettingsMenu.gameObject.activeInHierarchy)
+        {
+            Debug.LogError(
+                "Pause: Settings Menu has an inactive parent!",
+                this
+            );
+
+            return;
+        }
+
+        if (SettingsMenu.IsMenuOpen)
+            return;
+
+        // Keep UI animations running while paused.
+        SettingsMenuUI.UseUnscaledAnimators(
+            SettingsMenu.gameObject
+        );
+
+        // Open Settings using its own controller.
+        SettingsMenu.Open(ReturnToPauseMenu);
+
+        // Confirm Settings actually became visible
+        // before hiding the pause menu.
+        if (!SettingsMenu.Root.activeInHierarchy)
+        {
+            Debug.LogError(
+                "Pause: Settings Menu failed to open!",
+                this
+            );
+
+            return;
+        }
+
+        // Hide the pause panel only if it is not
+        // a parent of the Settings Menu.
+        if (PauseMenu != null &&
+            !SettingsMenu.transform.IsChildOf(
+                PauseMenu.transform))
+        {
+            PauseMenu.SetActive(false);
+        }
+
+        Cursor.visible = true;
+        Cursor.lockState = CursorLockMode.None;
+
+        Log("Settings Menu successfully opened!");
+    }
+
+    // ==================================
+    // CLOSE SETTINGS
+    // ==================================
+
+    public void CloseSettings()
+    {
+        if (SettingsMenu != null &&
+            SettingsMenu.IsMenuOpen)
+        {
+            SettingsMenu.Close();
+
+            Log("Settings Menu closed.");
+        }
+    }
+
+    // ==================================
+    // RETURN TO PAUSE MENU
+    // ==================================
+
+    private void ReturnToPauseMenu()
+    {
+        if (!_isPaused)
+            return;
+
+        if (PauseMenu != null)
+        {
+            PauseMenu.SetActive(true);
+        }
+
+        Cursor.visible = true;
+        Cursor.lockState = CursorLockMode.None;
+
+        Log("Returned to Pause Menu.");
+    }
+
+    // ==================================
+    // SINGLEPLAYER / MULTIPLAYER
+    // ==================================
+
+    public void SetSingleplayerMode(bool isSingleplayer)
+    {
+        FreezeGameWhenPaused = isSingleplayer;
+    }
+
+    // ==================================
+    // DEBUG LOGGING
+    // ==================================
+
+    private void Log(string message)
+    {
+        if (ShowDebugLogs)
+        {
+            Debug.Log(
+                "[Pause] " + message,
+                this
+            );
+        }
+    }
+
+    // ==================================
+    // CLEANUP
+    // ==================================
+
+    void OnDestroy()
+    {
+        if (SettingsBtn != null)
+        {
+            SettingsBtn.onClick.RemoveListener(
+                OpenSettings
+            );
+        }
+
+        RestoreGameTime();
     }
 }

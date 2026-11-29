@@ -36,7 +36,7 @@ public class NetworkedKart : GONetParticipantCompanionBehaviour
             //Not in multiplayer, setup right away.
             //if (!NetworkManager.IsConnectedGONet)
             //    Setup();
-        
+
             RaceManager.Instance.AddNetworkedKart(this, true);
         }
     }

@@ -554,7 +554,7 @@
                     "path": "<Keyboard>/leftAlt",
                     "interactions": "",
                     "processors": "",
-                    "groups": ";Keyboard&Mouse",
+                    "groups": "",
                     "action": "SwitchCam",
                     "isComposite": false,
                     "isPartOfComposite": false
@@ -562,10 +562,10 @@
                 {
                     "name": "",
                     "id": "562aaf45-652e-4ce7-9135-e193fcfe89d9",
-                    "path": "<Gamepad>/buttonNorth",
+                    "path": "",
                     "interactions": "",
                     "processors": "",
-                    "groups": ";Gamepad",
+                    "groups": "",
                     "action": "SwitchCam",
                     "isComposite": false,
                     "isPartOfComposite": false

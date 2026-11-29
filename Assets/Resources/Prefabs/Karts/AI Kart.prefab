@@ -695,6 +695,8 @@ GameObject:
   - component: {fileID: 7624670310868177023}
   - component: {fileID: -5162466575737449409}
   - component: {fileID: 3963002099523307772}
+  - component: {fileID: -1067046135498716372}
+  - component: {fileID: -3613433510908971960}
   m_Layer: 0
   m_Name: AI Kart
   m_TagString: AI
@@ -729,6 +731,7 @@ Transform:
   - {fileID: 3775494089071167053}
   - {fileID: 8235623311568067963}
   - {fileID: 7154915278141192326}
+  - {fileID: 8846273111399850574}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!54 &-2847520739589166044
@@ -796,6 +799,8 @@ MonoBehaviour:
   speedLookAheadScale: 0.5
   acceleration: 25
   maxSpeed: 20
+  boostController: {fileID: -3613433510908971960}
+  boostFuel: {fileID: -1067046135498716372}
   curvatureBrakeStrength: 5
   minCurveSpeed: 6
   slopeFactor: 1
@@ -849,6 +854,7 @@ MonoBehaviour:
   CompletedLaps: 0
   CurrentWaypoint: {fileID: 0}
   DistanceToNextWaypoint: 0
+  CurrentWaypointLength: 0
 --- !u!114 &3963002099523307772
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -867,6 +873,49 @@ MonoBehaviour:
   precomputeOutline: 0
   bakeKeys: []
   bakeValues: []
+--- !u!114 &-1067046135498716372
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4796391842379588543}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 049ee9ddd047a11409c16e11826d376e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  MaxFuel: 100
+  StartingFuel: 0
+  FuelPerDuck: 25
+  FuelUsedPerSecond: 20
+  ShowDebugLogs: 1
+--- !u!114 &-3613433510908971960
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4796391842379588543}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fabf173b72a153144a9d0bb9fda599da, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  Fuel: {fileID: -1067046135498716372}
+  KartRigidbody: {fileID: -2847520739589166044}
+  BoostFireTrail: {fileID: 1030105719891622418}
+  AllowBoosting: 1
+  BoostMultiplier: 1.5
+  BoostAcceleration: 18
+  MaxBoostSpeed: 35
+  MinFirstBoostDelay: 1
+  MaxFirstBoostDelay: 3
+  MinTimeBetweenBoosts: 4
+  MaxTimeBetweenBoosts: 8
+  MinBoostDuration: 1
+  MaxBoostDuration: 3
+  ApplyExtraForce: 1
 --- !u!1 &5307640510295077584
 GameObject:
   m_ObjectHideFlags: 0
@@ -2151,3 +2200,76 @@ MeshRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1001 &576323369992746212
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7141504901662501849}
+    m_Modifications:
+    - target: {fileID: 421477450780416397, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_Name
+      value: FireTrail
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0.005
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.655
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -0.927
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.021629974
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.99976605
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: -177.521
+      objectReference: {fileID: 0}
+    - target: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+--- !u!114 &1030105719891622418 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 699228634280398582, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+  m_PrefabInstance: {fileID: 576323369992746212}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 466466a3ec734fe46b2a2ad2dba4adef, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!4 &8846273111399850574 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 9024023480353396394, guid: b594ae812a0fd7840a44f5898fc9e2a4, type: 3}
+  m_PrefabInstance: {fileID: 576323369992746212}
+  m_PrefabAsset: {fileID: 0}
