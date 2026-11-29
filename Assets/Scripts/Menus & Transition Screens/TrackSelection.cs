@@ -2,6 +2,7 @@
 using UnityEngine;
 using TMPro;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 public class TrackSelectionManager : MonoBehaviour
 {
@@ -29,6 +30,28 @@ public class TrackSelectionManager : MonoBehaviour
     [Header("Navigation Buttons")]
     public Button BackBtn;
     public Button StartBtn;
+
+    [Space]
+    [Header("Track Selection Buttons")]
+    public Button PreviousTrackBtn;
+    public Button NextTrackBtn;
+
+    [Space]
+    // These references point to the text and images already placed on the menu canvas.
+    [Header("Track Selection UI")]
+    public TMP_Text trackNameText;
+    public TMP_Text trackSubtitleText;
+    public TMP_Text trackDescriptionText;
+    public TMP_Text trackCounterText;
+    public RawImage trackThumbnail;
+    public RawImage trackMap;
+
+    [Space]
+    // The order of the TrackDefinition assets in this array determines the order of the course carousel.
+    [Header("Available Tracks")]
+    public TrackDefinition[] tracks;
+
+    private int currentTrackIndex = 0;
 
     // Maximum number of AI racers allowed.
     public int MaxAICount => SteamManager.InSteamLobby
@@ -80,6 +103,9 @@ public class TrackSelectionManager : MonoBehaviour
             OpponentIncreaseBtn.onClick.AddListener(
                 IncreaseOpponents);
         }
+        // The carousel is optional on older menu prefabs.
+        if (PreviousTrackBtn != null) PreviousTrackBtn.onClick.AddListener(OnPreviousTrackClick);
+        if (NextTrackBtn != null) NextTrackBtn.onClick.AddListener(OnNextTrackClick);
     }
 
     void OnEnable()
@@ -103,6 +129,12 @@ public class TrackSelectionManager : MonoBehaviour
 
         opponentsInput.SetTextWithoutNotify(
             savedAI.ToString());
+        // Restore the selected course without registering new listeners.
+        if (tracks != null && tracks.Length > 0)
+        {
+            currentTrackIndex = Mathf.Clamp(TrackSelectionState.SelectedTrackIndex, 0, tracks.Length - 1);
+            UpdateTrackUI();
+        }
     }
 
     // ==================================
@@ -139,6 +171,7 @@ public class TrackSelectionManager : MonoBehaviour
             newLapCount.ToString());
 
         Debug.Log("Lap Count: " + newLapCount);
+        ClearButtonSelection();
     }
 
     // ==================================
@@ -177,6 +210,7 @@ public class TrackSelectionManager : MonoBehaviour
 
         Debug.Log(
             "AI Racer Count: " + newOpponentCount);
+        ClearButtonSelection();
     }
 
     // ==================================
@@ -239,6 +273,75 @@ public class TrackSelectionManager : MonoBehaviour
     // BACK BUTTON
     // ==================================
 
+    // Move to the previous course in the track array.
+    void OnPreviousTrackClick()
+    {
+        ChangeTrack(-1);
+        ClearButtonSelection();
+    }
+
+    // Move to the next course in the track array.
+    void OnNextTrackClick()
+    {
+        ChangeTrack(1);
+        ClearButtonSelection();
+    }
+
+    // Move the carousel index and wrap around when passing either end of the list. Nothing is loaded at this point.
+    void ChangeTrack(int direction)
+    {
+        if (tracks == null || tracks.Length == 0)
+            return;
+
+        currentTrackIndex += direction;
+
+        //Wrap around from the first track to the last track and vice versa.
+        if (currentTrackIndex < 0)
+            currentTrackIndex = tracks.Length - 1;
+        else if (currentTrackIndex >= tracks.Length)
+            currentTrackIndex = 0;
+
+        UpdateTrackUI();
+    }
+
+    // Copy the selected course's name, description and images into the assigned UI components. The counter uses a one-based
+    // number for the player even though array indices start at zero.
+    void UpdateTrackUI()
+    {
+        if (tracks == null || tracks.Length == 0)
+            return;
+
+        TrackDefinition track = tracks[currentTrackIndex];
+
+        if (track == null)
+            return;
+
+        if (trackNameText != null)
+            trackNameText.text = track.trackName;
+
+        if (trackSubtitleText != null)
+            trackSubtitleText.text = track.subtitle;
+
+        if (trackDescriptionText != null)
+            trackDescriptionText.text = track.description;
+
+        if (trackThumbnail != null)
+            trackThumbnail.texture = track.thumbnail;
+
+        if (trackMap != null)
+            trackMap.texture = track.mapImage;
+
+        if (trackCounterText != null)
+            trackCounterText.text = $"{currentTrackIndex + 1} / {tracks.Length}";
+    }
+
+    // Clear the EventSystem selection so a clicked arrow does not remain highlighted as the menu is updated.
+    void ClearButtonSelection()
+    {
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(null);
+    }
+
     void OnBackClick()
     {
         if (MainMenuManager.Instance != null)
@@ -299,6 +402,22 @@ public class TrackSelectionManager : MonoBehaviour
             SavedAICountKey,
             parsedAICount
         );
+
+        //Save the selected track.
+        if (tracks != null && tracks.Length > 0 && tracks[currentTrackIndex] != null)
+        {
+            TrackDefinition selectedTrack = tracks[currentTrackIndex];
+
+            TrackSelectionState.SaveSelectedTrack(
+                currentTrackIndex,
+                selectedTrack.sceneName
+            );
+
+            Debug.Log(
+                $"{nameof(TrackSelectionManager)}: Selected track: " +
+                $"{selectedTrack.trackName}, scene: {selectedTrack.sceneName}"
+            );
+        }
 
         PlayerPrefs.Save();
 

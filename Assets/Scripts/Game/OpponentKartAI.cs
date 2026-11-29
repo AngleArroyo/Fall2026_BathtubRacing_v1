@@ -23,6 +23,14 @@ public class OpponentKartAI : MonoBehaviour
     public float acceleration = 20f;
     public float maxSpeed = 15f;
 
+    // These values tune how much motion the AI keeps on impact, how much it can rebound, and how strongly it moves away from a wall.
+    [Header("SPSU Wall Assist")]
+    public bool wallAssistEnabled = true;
+    [Range(0f, 1f)] public float wallImpactRetention = 0.8f;
+    public float wallMaxRebound = 1.25f;
+    [Range(0f, 0.5f)] public float wallOutwardBias = 0.22f;
+    readonly SPSUWallContactAssist wallAssist = new SPSUWallContactAssist();
+
     [Header("Boost")]
     public float boostMultiplier = 1.5f;
     public float boostDuration = 3f;
@@ -168,11 +176,16 @@ public class OpponentKartAI : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (rb == null)
+        // Only the owner simulates wall contact and driving physics.
+        if (rb == null || rb.isKinematic || (participant != null && !participant.IsMine))
+        {
+            wallAssist.Clear();
             return;
+        }
 
         if (!canDrive)
         {
+            wallAssist.Clear();
             rb.velocity = Vector3.Lerp(
                 rb.velocity,
                 Vector3.zero,
@@ -182,6 +195,9 @@ public class OpponentKartAI : MonoBehaviour
             stuckTimer = 0f;
             return;
         }
+
+        if (rb.collisionDetectionMode != CollisionDetectionMode.ContinuousDynamic)
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
         if (trackSpline != null)
         {
@@ -201,6 +217,22 @@ public class OpponentKartAI : MonoBehaviour
     // ==================================
     // RANDOM KART COLOR
     // ==================================
+
+    // Use the same ownership and driving checks for collision callbacks so remote replicas are not modified by the assist.
+    bool CanAssist => wallAssistEnabled && canDrive && rb != null && !rb.isKinematic &&
+        (participant == null || participant.IsMine);
+
+    // Record a new bumper impact and apply the helper's initial speed-retention and rebound limits when appropriate.
+    void OnCollisionEnter(Collision collision)
+    {
+        if (CanAssist) wallAssist.Observe(collision, rb, true, wallImpactRetention, wallMaxRebound);
+    }
+
+    // Refresh wall normals during sustained contact so recovery works while the AI is still touching the barrier.
+    void OnCollisionStay(Collision collision)
+    {
+        if (CanAssist) wallAssist.Observe(collision, rb, false, wallImpactRetention, wallMaxRebound);
+    }
 
     void RandomizeBodyColor()
     {
@@ -332,6 +364,14 @@ public class OpponentKartAI : MonoBehaviour
         {
             desiredDirection =
                 (targetPos - transform.position).normalized;
+        }
+
+        // Use the course tangent as a fallback if the AI points directly into a barrier. This helps it choose a direction along the race route.
+        if (wallAssistEnabled && wallAssist.TryNormal(desiredDirection, out Vector3 wallNormal))
+        {
+            Vector3 routeForward = trackSpline.transform.TransformDirection((Vector3)spline.EvaluateTangent(currentT));
+            desiredDirection = wallAssist.Guide(desiredDirection, routeForward, wallNormal, wallOutwardBias);
+            wallAssist.RemoveInwardVelocity(rb);
         }
 
         if (desiredDirection.sqrMagnitude > 0.01f &&
@@ -503,6 +543,8 @@ public class OpponentKartAI : MonoBehaviour
         rb.velocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
 
+        // Forget contacts from the old location before using the team recovery teleport.
+        wallAssist.Clear();
         // Reposition the kart.
         rb.position = recoveryPosition;
         rb.rotation = recoveryRotation;
@@ -602,6 +644,14 @@ public class OpponentKartAI : MonoBehaviour
             float currentAcceleration =
                 acceleration * (1f / AIWeight);
 
+            // Redirect the fallback slope direction as well, so wall sliding is not limited to spline-driven AI.
+            if (wallAssistEnabled && wallAssist.TryNormal(slopeForward, out Vector3 wallNormal))
+            {
+                slopeForward = wallAssist.Guide(slopeForward, transform.forward, wallNormal, wallOutwardBias);
+                wallAssist.RemoveInwardVelocity(rb);
+                if (slopeForward.sqrMagnitude > .01f)
+                    rb.MoveRotation(Quaternion.Slerp(rb.rotation, Quaternion.LookRotation(slopeForward, hit.normal), Time.fixedDeltaTime * 8f));
+            }
             Vector3 force =
                 slopeForward *
                 currentAcceleration *

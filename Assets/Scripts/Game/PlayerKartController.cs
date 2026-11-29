@@ -93,6 +93,27 @@ public class PlayerKartController : MonoBehaviour
     public float collisionSlowdownFactor = 0.6f;
     public float bounceForceMultiplier = 0.8f;
 
+    // These settings can be tuned on the kart in the Inspector without editing the movement code.
+    // Retention controls how much sideways speed survives an impact; max rebound limits outward speed.
+    // Player recovery is intentionally gentler than AI recovery. The automatic turn is limited separately
+    // from normal handling, so changing it no longer makes ordinary steering slower.
+    [Header("SPSU Wall Assist")]
+    public bool wallAssistEnabled = true;
+    [Range(0f, 1f)] public float wallImpactRetention = 0.85f;
+    public float wallMaxRebound = 0.25f;
+    [Range(0f, 45f)] public float wallRecoveryTurnRate = 25f;
+    [Range(0f, 0.5f)] public float wallOutwardBias = 0.02f;
+    [Tooltip("Time spent against the wall before the gentle assist reaches full strength.")]
+    [Range(0.1f, 0.8f)] public float wallAssistRampSeconds = 0.35f;
+    [Tooltip("Small amount of forward drive redirected along the wall when almost head-on.")]
+    [Range(0f, 0.3f)] public float wallHeadOnDriveFraction = 0.15f;
+    [Tooltip("Blend back into ordinary velocity alignment instead of snapping to the kart heading.")]
+    [Range(0.1f, 0.8f)] public float wallExitBlendSeconds = 0.35f;
+    readonly SPSUWallContactAssist wallAssist = new SPSUWallContactAssist();
+    private float wallContactSeconds;
+    private float lastWallMovementTime = -100f;
+    private Vector3 recoveryTangent;
+
     [Header("Boost Effects")]
     public ParticleSystem boostParticles;
     public KartFireTrail boostFireTrail;
@@ -351,8 +372,17 @@ public class PlayerKartController : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (!IsLocallyControlled)
+        if (!IsLocallyControlled || rb.isKinematic)
+        {
+            wallAssist.Clear();
+            wallContactSeconds = 0f;
+            lastWallMovementTime = -100f;
+            recoveryTangent = Vector3.zero;
             return;
+        }
+
+        if (rb.collisionDetectionMode != CollisionDetectionMode.ContinuousDynamic)
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
         UpdatePosition();
         StabilizeKart();
@@ -628,44 +658,69 @@ public class PlayerKartController : MonoBehaviour
     {
         if (!canDrive)
         {
+            wallAssist.Clear();
+            wallContactSeconds = 0f;
+            lastWallMovementTime = -100f;
+            recoveryTangent = Vector3.zero;
             rb.velocity = Vector3.zero;
             return;
         }
 
         float currentAcceleration =
-            acceleration * (1f / weightFactor);
+            acceleration *
+            (1f / weightFactor);
 
         if (isBoosting)
             currentAcceleration *= boostMultiplier;
 
-        float halfHeight = col != null
+        float halfHeight =
+            col != null
             ? col.bounds.extents.y
             : 1f;
 
-        Vector3 rayStart = col != null
+        Vector3 rayStart =
+            col != null
             ? col.bounds.center + Vector3.up * 0.1f
             : transform.position + Vector3.up * 0.1f;
 
-        float rayLength = halfHeight + 0.5f;
+        float rayLength =
+            halfHeight + 0.5f;
 
-        bool grounded = Physics.Raycast(
-            rayStart,
-            Vector3.down,
-            out RaycastHit hit,
-            rayLength
-        );
+        // The downward ray supplies a surface normal for slope-aware driving. If no surface is found, the air movement branch is used.
+        bool grounded =
+            Physics.Raycast(
+                rayStart,
+                Vector3.down,
+                out RaycastHit hit,
+                rayLength
+            );
 
-        // ==================================
-        // GROUNDED MOVEMENT
-        // ==================================
+        // During bumper contact, bypass the normal coasting/velocity realignment.
+        // This keeps PhysX tangential motion instead of forcing velocity into the wall.
+        Vector3 travel = transform.forward * (moveInput < -0.1f ? -1f : 1f);
+        if (wallAssistEnabled && wallAssist.TryNormal(travel, out Vector3 wallNormal))
+        {
+            UpdateWallMovement(currentAcceleration, grounded ? hit.normal : Vector3.up, wallNormal);
+            return;
+        }
 
+        wallContactSeconds = 0f;
+        recoveryTangent = Vector3.zero;
+        // Preserve the slide briefly after contact ends. The old arcade movement normally aligns
+        // velocity to the facing direction instantly, which can otherwise feel like a second jolt.
+        float exitProgress = wallAssistEnabled ? Mathf.Clamp01((Time.fixedTime - lastWallMovementTime) /
+            Mathf.Max(0.1f, wallExitBlendSeconds)) : 1f;
+        bool blendingWallExit = exitProgress < 1f;
+
+        // On the ground, tilt toward the surface and project forward motion onto the slope instead of accelerating directly through it.
         if (grounded)
         {
             Quaternion slopeRotation =
                 Quaternion.FromToRotation(
                     transform.up,
                     hit.normal
-                ) * transform.rotation;
+                ) *
+                transform.rotation;
 
             rb.MoveRotation(
                 Quaternion.Slerp(
@@ -681,7 +736,12 @@ public class PlayerKartController : MonoBehaviour
                     hit.normal
                 ).normalized;
 
-            // FORWARD MOVEMENT
+
+            // --------------------------
+            //     FORWARD MOVEMENT
+            // --------------------------
+
+            // Forward throttle adds acceleration and records the current speed for the original coasting behavior.
             if (moveInput > 0.1f)
             {
                 rb.AddForce(
@@ -691,31 +751,39 @@ public class PlayerKartController : MonoBehaviour
                     ForceMode.Acceleration
                 );
 
-                retainedSpeed = rb.velocity.magnitude;
+                retainedSpeed =
+                    rb.velocity.magnitude;
+
                 retainedSpeedDirection = 1f;
             }
 
-            // BRAKING AND REVERSE
+
+            // --------------------------
+            //     BRAKING / REVERSE
+            // --------------------------
+
+            // A reverse input first brakes if the kart is still moving forward. Once slow enough, it applies reverse acceleration.
             else if (moveInput < -0.1f)
             {
-                // Brake before reversing.
                 if (Vector3.Dot(
                     rb.velocity,
                     transform.forward
                 ) > reverseEngageSpeed)
                 {
-                    rb.velocity = Vector3.MoveTowards(
-                        rb.velocity,
-                        Vector3.zero,
-                        currentAcceleration *
-                        Time.fixedDeltaTime
-                    );
+                    rb.velocity =
+                        Vector3.MoveTowards(
+                            rb.velocity,
+                            Vector3.zero,
+                            currentAcceleration *
+                            Time.fixedDeltaTime
+                        );
 
-                    retainedSpeed = rb.velocity.magnitude;
+                    retainedSpeed =
+                        rb.velocity.magnitude;
+
                     return;
                 }
 
-                // Reverse once slowed.
                 rb.AddForce(
                     slopeForward *
                     moveInput *
@@ -724,26 +792,36 @@ public class PlayerKartController : MonoBehaviour
                     ForceMode.Acceleration
                 );
 
-                retainedSpeed = rb.velocity.magnitude;
+                retainedSpeed =
+                    rb.velocity.magnitude;
+
                 retainedSpeedDirection = -1f;
             }
+
             else
             {
                 // COASTING
-                if (rb.velocity.magnitude < retainedSpeed)
+
+                if (!blendingWallExit && rb.velocity.magnitude <
+                    retainedSpeed)
                 {
                     Vector3 dir =
                         retainedSpeedDirection < 0
-                            ? -transform.forward
-                            : transform.forward;
+                        ? -transform.forward
+                        : transform.forward;
 
-                    rb.velocity = dir * retainedSpeed;
+                    rb.velocity =
+                        dir * retainedSpeed;
                 }
             }
         }
+
         else
         {
-            // MID-AIR FORWARD MOVEMENT
+            // ------------------
+            // MID-AIR FORWARD
+            // ------------------
+
             if (moveInput > 0.1f)
             {
                 rb.AddForce(
@@ -752,11 +830,17 @@ public class PlayerKartController : MonoBehaviour
                     ForceMode.Acceleration
                 );
 
-                retainedSpeed = rb.velocity.magnitude;
+                retainedSpeed =
+                    rb.velocity.magnitude;
+
                 retainedSpeedDirection = 1f;
             }
 
-            // MID-AIR BRAKING AND REVERSE
+
+            // ------------------
+            // MID-AIR REVERSE
+            // ------------------
+
             else if (moveInput < -0.1f)
             {
                 if (Vector3.Dot(
@@ -764,14 +848,17 @@ public class PlayerKartController : MonoBehaviour
                     transform.forward
                 ) > reverseEngageSpeed)
                 {
-                    rb.velocity = Vector3.MoveTowards(
-                        rb.velocity,
-                        Vector3.zero,
-                        currentAcceleration *
-                        Time.fixedDeltaTime
-                    );
+                    rb.velocity =
+                        Vector3.MoveTowards(
+                            rb.velocity,
+                            Vector3.zero,
+                            currentAcceleration *
+                            Time.fixedDeltaTime
+                        );
 
-                    retainedSpeed = rb.velocity.magnitude;
+                    retainedSpeed =
+                        rb.velocity.magnitude;
+
                     return;
                 }
 
@@ -782,43 +869,56 @@ public class PlayerKartController : MonoBehaviour
                     ForceMode.Acceleration
                 );
 
-                retainedSpeed = rb.velocity.magnitude;
+                retainedSpeed =
+                    rb.velocity.magnitude;
+
                 retainedSpeedDirection = -1f;
             }
+
             else
             {
-                if (rb.velocity.magnitude < retainedSpeed)
+                if (!blendingWallExit && rb.velocity.magnitude <
+                    retainedSpeed)
                 {
                     Vector3 dir =
                         retainedSpeedDirection < 0
-                            ? -transform.forward
-                            : transform.forward;
+                        ? -transform.forward
+                        : transform.forward;
 
-                    rb.velocity = dir * retainedSpeed;
+                    rb.velocity =
+                        dir * retainedSpeed;
                 }
             }
         }
 
-        // MAXIMUM SPEED
+
+        // Clamp max speed
+
+        // Cap the original driving speed according to the kart weight and whether boost is active.
         float currentMaxSpeed =
-            speed * weightFactor *
+            speed *
+            weightFactor *
             (isBoosting ? boostMultiplier : 1f);
 
-        if (rb.velocity.magnitude > currentMaxSpeed)
+        if (rb.velocity.magnitude >
+            currentMaxSpeed)
         {
             rb.velocity =
-                rb.velocity.normalized * currentMaxSpeed;
+                rb.velocity.normalized *
+                currentMaxSpeed;
         }
 
-        retainedSpeed = Mathf.Min(
-            retainedSpeed,
-            currentMaxSpeed
-        );
 
-        // TURNING
+        // Keep the team speed cap from allowing coasting to restore an over-limit speed.
+        retainedSpeed = Mathf.Min(retainedSpeed, currentMaxSpeed);
+
+        // Turning
+
         float adjustedHandling =
-            handling * handlingFactor;
+            handling *
+            handlingFactor;
 
+        // Convert the current steering input into a rotation for this physics step.
         float turnAngle =
             turnInput *
             adjustedHandling *
@@ -826,19 +926,150 @@ public class PlayerKartController : MonoBehaviour
 
         rb.MoveRotation(
             rb.rotation *
-            Quaternion.Euler(0, turnAngle, 0)
+            Quaternion.Euler(
+                0,
+                turnAngle,
+                0
+            )
         );
 
-        // ALIGN VELOCITY WITH KART DIRECTION
+
+        // Keep velocity aligned with direction
+
+        // The normal driving path aligns velocity to the kart heading for an arcade feel. This is deliberately bypassed during wall contact
+        // because otherwise it would repeatedly point the velocity back into the barrier.
         if (rb.velocity.magnitude > 0.1f)
         {
             Vector3 dir =
                 retainedSpeedDirection < 0
-                    ? -transform.forward
-                    : transform.forward;
+                ? -transform.forward
+                : transform.forward;
 
-            rb.velocity = dir * rb.velocity.magnitude;
+            if (blendingWallExit)
+            {
+                Vector3 velocity = rb.velocity;
+                Vector3 horizontal = Vector3.ProjectOnPlane(velocity, Vector3.up);
+                Vector3 heading = Vector3.ProjectOnPlane(dir, Vector3.up);
+                if (horizontal.sqrMagnitude > .0001f && heading.sqrMagnitude > .0001f)
+                {
+                    // Increase alignment gradually while keeping the actual horizontal speed.
+                    float blend = Mathf.SmoothStep(0f, 1f, exitProgress);
+                    float angle = Vector3.SignedAngle(horizontal, heading, Vector3.up);
+                    horizontal = Quaternion.AngleAxis(angle * blend, Vector3.up) * horizontal;
+                    rb.velocity = horizontal + Vector3.up * velocity.y;
+                }
+            }
+            else
+            {
+                rb.velocity = dir * rb.velocity.magnitude;
+            }
         }
+        if (blendingWallExit) retainedSpeed = rb.velocity.magnitude;
+    }
+
+    void UpdateWallMovement(float currentAcceleration, Vector3 groundNormal, Vector3 wallNormal)
+    {
+        float dt = Time.fixedDeltaTime;
+        wallContactSeconds += dt;
+        lastWallMovementTime = Time.fixedTime;
+        float ramp = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((wallContactSeconds - dt) /
+            Mathf.Max(0.1f, wallAssistRampSeconds)));
+        bool reverse = moveInput < -0.1f;
+        bool forwardThrottle = moveInput > 0.1f;
+        bool braking = reverse && Vector3.Dot(rb.velocity, transform.forward) > reverseEngageSpeed;
+        bool throttle = Mathf.Abs(moveInput) > 0.1f && !braking;
+        float steer = turnInput * handling * handlingFactor * dt;
+        Vector3 heading = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        Vector3 manualHeading = Quaternion.AngleAxis(steer, Vector3.up) * heading;
+        float currentInward = Vector3.Dot(heading, wallNormal);
+        float requestedInward = Vector3.Dot(manualHeading, wallNormal);
+        bool steeringAway = Mathf.Abs(turnInput) > 0.01f && requestedInward > currentInward + 0.0001f;
+
+        // If the player holds steering into the wall, gradually soften that input. Steering out
+        // remains at the kart's normal rate. Reverse and braking never trigger automatic yaw.
+        if (forwardThrottle && requestedInward < 0f && requestedInward < currentInward && !steeringAway)
+        {
+            steer *= Mathf.Lerp(1f, 0.10f, ramp);
+            manualHeading = Quaternion.AngleAxis(steer, Vector3.up) * heading;
+        }
+
+        Vector3 facing = manualHeading;
+        float intoWall = Mathf.Clamp01(-Vector3.Dot(facing, wallNormal));
+        if (forwardThrottle && intoWall > 0.001f && !steeringAway)
+        {
+            // A near head-on crash has two possible recovery directions. Prefer the side already
+            // chosen by the player or by existing motion, and keep it stable near a straight-on hit.
+            Vector3 tangent = Vector3.Cross(Vector3.up, wallNormal).normalized;
+            if (Mathf.Abs(Vector3.Dot(facing, tangent)) > 0.15f)
+                recoveryTangent = Vector3.Dot(facing, tangent) >= 0f ? tangent : -tangent;
+            else if (recoveryTangent.sqrMagnitude > .01f)
+                recoveryTangent = Vector3.Dot(recoveryTangent, tangent) >= 0f ? tangent : -tangent;
+            else
+            {
+                Vector3 preference = Vector3.ProjectOnPlane(rb.velocity, Vector3.up);
+                if (Mathf.Abs(Vector3.Dot(preference, tangent)) < 0.15f) preference = manualHeading;
+                recoveryTangent = Vector3.Dot(preference, tangent) >= 0f ? tangent : -tangent;
+            }
+
+            // Apply only a small independent amount of automatic rotation per physics step.
+            // Do not use the normal handling rate as a minimum; it was the source of the strong snap.
+            Vector3 safeHeading = (recoveryTangent + wallNormal * Mathf.Clamp(wallOutwardBias, 0f, 0.08f)).normalized;
+            float angle = Vector3.SignedAngle(facing, safeHeading, Vector3.up);
+            float autoTurn = Mathf.Clamp(wallRecoveryTurnRate, 0f, 45f) * ramp * intoWall * dt;
+            facing = Quaternion.AngleAxis(Mathf.Clamp(angle, -autoTurn, autoTurn), Vector3.up) * facing;
+        }
+
+        Vector3 look = Vector3.ProjectOnPlane(facing, groundNormal);
+        if (look.sqrMagnitude > .001f)
+            rb.MoveRotation(Quaternion.LookRotation(look.normalized, groundNormal));
+
+        wallAssist.RemoveInwardVelocity(rb);
+        if (braking)
+        {
+            // Braking is still controlled by the player and does not activate recovery force.
+            Vector3 v = rb.velocity;
+            Vector3 flat = Vector3.MoveTowards(new Vector3(v.x, 0f, v.z), Vector3.zero, currentAcceleration * dt);
+            rb.velocity = flat + Vector3.up * v.y;
+        }
+        else if (throttle)
+        {
+            Vector3 force = Vector3.ProjectOnPlane(facing * (reverse ? -1f : 1f), groundNormal).normalized;
+            Vector3 slopeWallNormal = Vector3.ProjectOnPlane(wallNormal, groundNormal).normalized;
+            if (slopeWallNormal.sqrMagnitude > .001f)
+            {
+                float into = Vector3.Dot(force, slopeWallNormal);
+                if (into < 0f) force -= slopeWallNormal * into;
+            }
+
+            // Do not normalize after removing the inward force: a shallow scrape retains most
+            // drive, while a head-on hit loses it. A small delayed tangent force helps only if
+            // the player is still accelerating into the wall and almost no useful drive remains.
+            if (forwardThrottle && !steeringAway && intoWall > .001f && recoveryTangent.sqrMagnitude > .01f)
+            {
+                float rescue = Mathf.Clamp(wallHeadOnDriveFraction, 0f, .3f) * ramp;
+                Vector3 along = Vector3.ProjectOnPlane(recoveryTangent, groundNormal);
+                if (slopeWallNormal.sqrMagnitude > .001f)
+                    along = Vector3.ProjectOnPlane(along, slopeWallNormal);
+                if (along.sqrMagnitude > .001f && force.magnitude < rescue)
+                    force += along.normalized * (rescue - force.magnitude);
+            }
+            force = Vector3.ClampMagnitude(force, 1f);
+            rb.AddForce(force * currentAcceleration * slopeFactor * (reverse ? Mathf.Abs(moveInput) : 1f), ForceMode.Acceleration);
+            retainedSpeedDirection = reverse ? -1f : 1f;
+        }
+
+        // Keep the real speed after the collision instead of restoring the speed from before impact.
+        float max = speed * weightFactor * (isBoosting ? boostMultiplier : 1f);
+        Vector3 velocity = rb.velocity;
+        Vector3 horizontal = Vector3.ClampMagnitude(new Vector3(velocity.x, 0f, velocity.z), max);
+        rb.velocity = horizontal + Vector3.up * velocity.y;
+        retainedSpeed = rb.velocity.magnitude;
+    }
+
+    void OnCollisionStay(Collision collision)
+    {
+        if (wallAssistEnabled && canDrive && IsLocallyControlled && rb && !rb.isKinematic)
+            wallAssist.Observe(collision, rb, false, wallImpactRetention, wallMaxRebound);
     }
 
     // ==================================
@@ -945,9 +1176,11 @@ public class PlayerKartController : MonoBehaviour
     // COLLISION HANDLING
     // ==================================
 
-    void OnCollisionEnter(Collision collision)
+    void OnCollisionEnter(
+        Collision collision
+    )
     {
-        if (!IsLocallyControlled)
+        if (!IsLocallyControlled || rb == null || rb.isKinematic)
             return;
 
         if (collision.collider.CompareTag("Road") ||
@@ -955,6 +1188,11 @@ public class PlayerKartController : MonoBehaviour
         {
             return;
         }
+
+        // Only a recognized bumper with a useful side contact is handled by the assist. Other obstacles retain the existing response.
+        bool assisted = wallAssistEnabled && canDrive && !rb.isKinematic &&
+            wallAssist.Observe(collision, rb, true, wallImpactRetention, wallMaxRebound);
+        if (assisted) retainedSpeed = rb.velocity.magnitude;
 
         float impactForce =
             collision.relativeVelocity.magnitude;
@@ -967,11 +1205,15 @@ public class PlayerKartController : MonoBehaviour
             if (collisionParticles != null)
                 collisionParticles.Play();
 
-            rb.velocity *= collisionSlowdownFactor;
+            if (!assisted)
+                rb.velocity *= collisionSlowdownFactor;
 
-            if (!isShaking && playerCamera != null)
+            if (!isShaking &&
+                playerCamera != null)
             {
-                StartCoroutine(CameraShake());
+                StartCoroutine(
+                    CameraShake()
+                );
             }
         }
     }

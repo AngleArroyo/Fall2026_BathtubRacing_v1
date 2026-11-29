@@ -808,6 +808,10 @@ MonoBehaviour:
   AIWeight: 0
   bathtubRenderer: {fileID: 6862865401562087334}
   canDrive: 0
+  wallAssistEnabled: 1
+  wallImpactRetention: 0.85
+  wallMaxRebound: 0.5
+  wallOutwardBias: 0.1
 --- !u!114 &7624670310868177023
 MonoBehaviour:
   m_ObjectHideFlags: 0
