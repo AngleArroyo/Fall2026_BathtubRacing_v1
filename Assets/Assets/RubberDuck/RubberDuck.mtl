@@ -1,0 +1,15 @@
+newmtl Duck_Yellow
+Kd 1.000 0.820 0.050
+Ka 1 1 1
+Ks 0.6 0.6 0.6
+Ns 120
+newmtl Duck_Orange
+Kd 1.000 0.380 0.040
+Ka 1 1 1
+Ks 0.5 0.5 0.5
+Ns 100
+newmtl Duck_Black
+Kd 0.020 0.020 0.020
+Ka 1 1 1
+Ks 0.9 0.9 0.9
+Ns 200
