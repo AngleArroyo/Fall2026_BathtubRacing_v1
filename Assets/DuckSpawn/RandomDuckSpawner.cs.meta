@@ -1,0 +1,13 @@
+fileFormatVersion: 2
+guid: c1c028f71d348e54d84380704fe8db6e
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - RubberDuckPrefab: {fileID: 919132149155446097, guid: ed407f85c89ec94428129f5107362b5b, type: 3}
+  - SpawnPointsParent: {instanceID: 0}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
