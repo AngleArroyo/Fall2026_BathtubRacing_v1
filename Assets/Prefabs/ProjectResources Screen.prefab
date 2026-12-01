@@ -70,8 +70,7 @@ MonoBehaviour:
     by sponsors for the poject and testing done by the team, bug fixes were implemented
     throughout the game and the ability for continued-development remains open for
     future teams. \n\nResources used for the game were: Unity Engine 2023.2.22f1,
-    C#, Visual Studio, Github (subject to change based on team feedback and final
-    update)"
+    C#, Visual Studio, Github & Git LFS, and Blender"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
