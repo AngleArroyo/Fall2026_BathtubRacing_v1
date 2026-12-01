@@ -1,1 +1,0 @@
-START GONetSandbox.exe -client
