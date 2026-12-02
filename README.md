@@ -11,9 +11,9 @@ fostered a healthy blend of creativity and camaraderie from both their students 
 part of SPSU.
 
 The goal of this project is to revive and commemorate the bathtub races in the form of a video game. You can view the project website, which contains more information 
-about the historical races and the development team [here](https://multiplayertubracinggame.com/).
+about the historical races and the development team [here](https://bryce2442.github.io/SPSU-website-/).
 
-A google drive with the game build, known bugs, future ideas, and the first teams materials can be found [here](https://drive.google.com/drive/folders/1G7btSucIJ0RPtHZl6mf8qlb88kcH2-EU)
+The google drive with the Spring 2026 build with documentation known bugs, future ideas, and the Fall 2025 teams materials can be found [here](https://drive.google.com/drive/folders/1G7btSucIJ0RPtHZl6mf8qlb88kcH2-EU)
 
 ### Hardware Requirements
 
